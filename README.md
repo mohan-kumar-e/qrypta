@@ -93,7 +93,7 @@ python -m qrypta client --data bob_data   --port 8102
 
 Then open http://127.0.0.1:8101 and http://127.0.0.1:8102.
 
-**Terminal-only walkthrough** (good for a viva):
+**Terminal-only walkthrough:**
 
 ```bat
 python -m qrypta demo     :: registers 2 users, sends, shows relay ciphertext, safety numbers, tamper rejection
@@ -129,11 +129,11 @@ qrypta/
   static/       UI (no external CDNs)
   __main__.py   CLI: relay | client | demo | bench
 tests/          pytest suite
-docs/           protocol spec, threat model, viva notes
+docs/           protocol spec and threat model
 legacy/         original v1 code kept for comparison
 ```
 
-## Honest limitations (good viva material)
+## Limitations
 - No full **Double Ratchet**. One-time prekeys give per-message forward secrecy for the recipient, but there is no
   post-compromise "healing" (a stolen device can read *future* messages until keys are rotated). If the relay runs out of
   one-time keys, messages fall back to the signed prekey (7-day forward-secrecy window). The sender's own copy is
