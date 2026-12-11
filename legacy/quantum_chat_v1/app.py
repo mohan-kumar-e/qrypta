@@ -5,7 +5,6 @@ import datetime
 import pqc
 import encryption
 import database
-import hashlib
 
 app = Flask(__name__)
 CORS(app)
@@ -17,7 +16,6 @@ socketio = SocketIO(
 )
 
 database.init_db()
-
 
 # --- STATIC FILE SERVING ---
 
@@ -35,19 +33,17 @@ def send_static(path):
 @app.route('/api/crypto/encapsulate', methods=['POST'])
 def api_encapsulate():
     """
-    Dual KEM encapsulation for both receiver and sender.
-    Returns two ciphertexts + shared secret.
+    Simulates frontend performing Dual Kyber encapsulation for both receiver and sender.
+    Takes target and sender usernames, fetches keys from DB, returns two ciphertexts and a shared secret.
     """
     data = request.json
-    if not data:
-        return jsonify({"status": "error", "message": "No JSON body"}), 400
     try:
         target_username = data['target_username']
         sender_username = data['sender_username']
-
+        
         target_pub_hex = database.get_public_key(target_username)
         sender_pub_hex = database.get_public_key(sender_username)
-
+        
         if not target_pub_hex or not sender_pub_hex:
             raise ValueError("Public key not found for one of the users.")
 
@@ -55,7 +51,7 @@ def api_encapsulate():
         sender_pub = bytes.fromhex(sender_pub_hex)
 
         c_target, c_sender, shared_secret = pqc.encapsulate_dual(target_pub, sender_pub)
-
+        
         return jsonify({
             "status": "success",
             "ciphertext_target": c_target.hex(),
@@ -65,15 +61,13 @@ def api_encapsulate():
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 400
 
-
 @app.route('/api/crypto/decapsulate', methods=['POST'])
 def api_decapsulate():
     """
-    Kyber decapsulation — recovers shared secret from ciphertext + secret key.
+    Simulates frontend performing Kyber decapsulation.
+    Takes ciphertext and the user's secret key (hex), returns shared secret.
     """
     data = request.json
-    if not data:
-        return jsonify({"status": "error", "message": "No JSON body"}), 400
     try:
         ciphertext = bytes.fromhex(data['ciphertext'])
         secret_key = bytes.fromhex(data['secret_key'])
@@ -85,30 +79,22 @@ def api_decapsulate():
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 400
 
-
 @app.route('/api/crypto/encrypt', methods=['POST'])
 def api_encrypt():
-    """AES-256-EAX encrypt using derived shared secret."""
+    """AES Encrypt message using the derived shared secret."""
     data = request.json
-    if not data:
-        return jsonify({"status": "error", "message": "No JSON body"}), 400
     try:
         shared_secret = bytes.fromhex(data['shared_secret'])
         message = data['message']
-        if not message:
-            raise ValueError("Message cannot be empty")
         encrypted_b64 = encryption.encrypt_message(shared_secret, message)
         return jsonify({"status": "success", "encrypted": encrypted_b64})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 400
 
-
 @app.route('/api/crypto/decrypt', methods=['POST'])
 def api_decrypt():
-    """AES-256-EAX decrypt using derived shared secret."""
+    """AES Decrypt message using the derived shared secret."""
     data = request.json
-    if not data:
-        return jsonify({"status": "error", "message": "No JSON body"}), 400
     try:
         shared_secret = bytes.fromhex(data['shared_secret'])
         encrypted_b64 = data['encrypted_message']
@@ -122,24 +108,17 @@ def api_decrypt():
 
 @socketio.on("register")
 def handle_register(data):
-    username = data.get("username", "").strip()
-    password = data.get("password", "")
+    username = data["username"]
+    password = data["password"]
 
-    if not username or not password:
-        emit("register_response", {"status": "failed", "reason": "Missing fields"}, to=request.sid)
-        return
-
-    if len(username) < 3 or len(username) > 32:
-        emit("register_response", {"status": "failed", "reason": "Username must be 3–32 characters"}, to=request.sid)
-        return
-
-    # Hash password before storing (bcrypt would be better; this is a demo)
-    hashed_pw = hashlib.sha256(password.encode()).hexdigest()
-
+    # 1. Generate Kyber Keypair
     public_key, secret_key = pqc.generate_keys()
-    success = database.register_user(username, hashed_pw, public_key.hex())
+
+    # 2. Register user with Public Key and Secret Key in database
+    success = database.register_user(username, password, public_key.hex(), secret_key.hex())
 
     if success:
+        # Return the secret key ONLY ONCE. The client must store it in localStorage.
         emit("register_response", {
             "status": "success",
             "secret_key": secret_key.hex()
@@ -147,68 +126,67 @@ def handle_register(data):
     else:
         emit("register_response", {"status": "failed"}, to=request.sid)
 
-
 @socketio.on("login")
 def handle_login(data):
-    username = data.get("username", "").strip()
-    password = data.get("password", "")
+    username = data["username"]
+    user_data = database.login_user(username, data["password"])
 
-    hashed_pw = hashlib.sha256(password.encode()).hexdigest()
-    valid = database.login_user(username, hashed_pw)
-
-    if valid:
+    if user_data:
+        # Mark user online
         database.update_last_seen(username, "Online")
-        emit("login_response", {"status": "success", "username": username}, to=request.sid)
+        emit("login_response", {
+            "status": "success", 
+            "username": username,
+            "secret_key": user_data.get("secret_key")
+        }, to=request.sid)
+        
+        # Broadcast online status
         socketio.emit("status_update", {"username": username, "status": "Online"})
+        
         contacts = database.get_contacts(username)
         emit("contacts", contacts, to=request.sid)
     else:
         emit("login_response", {"status": "failed"}, to=request.sid)
 
-
 @socketio.on("logout")
 def handle_logout(data):
-    username = data.get("username")
-    if username:
-        time_str = datetime.datetime.now().strftime("%H:%M")
-        database.update_last_seen(username, time_str)
-        socketio.emit("status_update", {"username": username, "status": f"Last seen at {time_str}"})
-
+    username = data["username"]
+    time_str = datetime.datetime.now().strftime("%H:%M")
+    database.update_last_seen(username, time_str)
+    socketio.emit("status_update", {"username": username, "status": f"Last seen at {time_str}"})
 
 @socketio.on("disconnect")
 def handle_disconnect():
+    # In a real app we'd map session ID to username.
+    # For prototype, clients must send logout explicitly if they disconnect gracefully.
     pass
-
 
 @socketio.on("request_public_key")
 def handle_request_public_key(data):
-    target = data.get("target_username")
-    pub_key_hex = database.get_public_key(target) if target else None
+    target = data["target_username"]
+    pub_key_hex = database.get_public_key(target)
     emit("public_key_response", {"target": target, "public_key": pub_key_hex}, to=request.sid)
-
 
 @socketio.on("request_contacts")
 def handle_request_contacts(data):
+    # Dynamically refetch contacts whenever someone drops or joins
     username = data.get("username")
     if username:
         contacts = database.get_contacts(username)
         emit("contacts", contacts, to=request.sid)
 
-
 @socketio.on("message")
 def handle_message(data):
-    sender = data.get("sender")
-    receiver = data.get("receiver")
-    ciphertext = data.get("ciphertext", "")
-    payload = data.get("payload", "")
-
-    if not sender or not receiver or not payload:
-        return
-
-    packed_message = f"{ciphertext}|{payload}"
+    sender = data["sender"]
+    receiver = data["receiver"]
+    
+    # Pack the PQC ciphertext and AES encrypted message together
+    packed_message = f"{data['ciphertext']}|{data['payload']}"
+    
     time_str = datetime.datetime.now().strftime("%H:%M")
     database.save_message(sender, receiver, packed_message, time_str)
 
+    # Relay to everyone. The frontend will filter and decrypt if it's meant for them.
     socketio.emit("message", {
         "sender": sender,
         "receiver": receiver,
@@ -217,30 +195,31 @@ def handle_message(data):
         "is_read": False
     })
 
-
 @socketio.on("mark_read")
 def handle_mark_read(data):
-    sender = data.get("sender")
-    receiver = data.get("receiver")
-    if sender and receiver:
-        database.mark_messages_read(sender, receiver)
-        socketio.emit("read_receipt", {"viewer": receiver, "target": sender})
-
+    sender = data["sender"]
+    receiver = data["receiver"]
+    
+    # Mark messages from sender as read by the receiver
+    database.mark_messages_read(sender, receiver)
+    
+    # Broadcast read receipt back to the original sender
+    socketio.emit("read_receipt", {"viewer": receiver, "target": sender})
 
 @socketio.on("load_chat")
 def handle_load_chat(data):
+    # data can either use sender/receiver or currentUser/selectedUser syntax based on previous buggy history
     currentUser = data.get("currentUser", data.get("receiver"))
     selectedUser = data.get("selectedUser", data.get("sender"))
-
-    if not currentUser or not selectedUser:
-        return
-
+    
+    # We are opening the chat, so mark incoming messages from selectedUser as read
     database.mark_messages_read(selectedUser, currentUser)
     socketio.emit("read_receipt", {"viewer": currentUser, "target": selectedUser})
-
+    
     history = database.get_private_messages(currentUser, selectedUser)
+    
+    # Emit JSON friendly structure
     emit("chat_history", history, to=request.sid)
 
-
 if __name__ == "__main__":
-    socketio.run(app, host="127.0.0.1", port=5000, debug=True)
+    socketio.run(app, host="127.0.0.1", port=5000, debug=True, allow_unsafe_werkzeug=True)

@@ -15,6 +15,7 @@ def init_db():
             username TEXT PRIMARY KEY,
             password TEXT,
             public_key TEXT,
+            secret_key TEXT,
             last_seen TEXT
         )
     """)
@@ -38,6 +39,11 @@ def init_db():
         cursor.execute("ALTER TABLE users ADD COLUMN public_key TEXT")
         
     try:
+        cursor.execute("SELECT secret_key FROM users LIMIT 1")
+    except sqlite3.OperationalError:
+        cursor.execute("ALTER TABLE users ADD COLUMN secret_key TEXT")
+        
+    try:
         cursor.execute("SELECT last_seen FROM users LIMIT 1")
     except sqlite3.OperationalError:
         cursor.execute("ALTER TABLE users ADD COLUMN last_seen TEXT")
@@ -51,13 +57,13 @@ def init_db():
     conn.close()
 
 
-def register_user(username, password, public_key_hex):
+def register_user(username, password, public_key_hex, secret_key_hex):
     conn = connect()
     cursor = conn.cursor()
     try:
         cursor.execute(
-            "INSERT INTO users (username, password, public_key) VALUES (?, ?, ?)",
-            (username, password, public_key_hex)
+            "INSERT INTO users (username, password, public_key, secret_key) VALUES (?, ?, ?, ?)",
+            (username, password, public_key_hex, secret_key_hex)
         )
         conn.commit()
         conn.close()
@@ -75,8 +81,15 @@ def login_user(username, password):
         (username, password)
     )
     user = cursor.fetchone()
+    
+    if user:
+        keys = [description[0] for description in cursor.description]
+        user_dict = dict(zip(keys, user))
+    else:
+        user_dict = None
+        
     conn.close()
-    return user is not None
+    return user_dict
 
 
 def get_public_key(username):

@@ -2,6 +2,9 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+*.vault
 *.db
-*.pptx
-.env
+*.db-wal
+*.db-shm
+*_data/
+qrypta_data/
