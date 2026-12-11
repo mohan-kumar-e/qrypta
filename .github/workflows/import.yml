@@ -1,0 +1,26 @@
+name: import-v2
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/import.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Merge the v2 history from the bundle into main (no force push)
+        run: |
+          git config user.name "E. Mohan Kumar"
+          git config user.email "mohankumar.csec@gmail.com"
+          git bundle verify qrypta.bundle
+          git fetch qrypta.bundle main:imported
+          git merge --allow-unrelated-histories -X theirs --no-edit -m "Merge v2" imported
+          git rm -q --cached qrypta.bundle && rm -f qrypta.bundle
+          git checkout imported -- . && git status --short
+          git commit -qm "Bring in v2 and remove the import bundle" || true
+          git push origin HEAD:main
