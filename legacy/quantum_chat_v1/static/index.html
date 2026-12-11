@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quantum Secure Chat</title>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.socket.io/4.0.1/socket.io.min.js"></script>
+    <link rel="stylesheet" href="/static/style.css?v=2">
+</head>
+<body>
+
+    <div id="app-container">
+        <!-- Decoration elements -->
+        <div class="blob blob-1"></div>
+        <div class="blob blob-2"></div>
+
+        <!-- Authentication View -->
+        <div id="auth-view" class="glass-panel active-view">
+            <div class="auth-box">
+                <div class="auth-header">
+                    <span class="lock-icon">🔒</span>
+                    <h2>Quantum Secure</h2>
+                    <p>Post-Quantum Encryption Protocol (Kyber512)</p>
+                </div>
+
+                <div class="input-group">
+                    <input type="text" id="username" placeholder="Enter Username" autocomplete="off">
+                </div>
+                <div class="input-group">
+                    <input type="password" id="password" placeholder="Enter Password">
+                </div>
+                
+                <div class="auth-actions">
+                    <button class="btn btn-outline" onclick="registerUser()">Initialize Keys & Register</button>
+                    <button class="btn btn-primary" onclick="loginUser()">Secure Login</button>
+                </div>
+                <div id="auth-status" class="status-msg"></div>
+            </div>
+        </div>
+
+        <!-- Chat View -->
+        <div id="chat-view" class="glass-panel">
+            <div class="sidebar">
+                <div class="sidebar-header">
+                    <h3>Active Directory</h3>
+                    <span id="current-user-display" class="badge"></span>
+                </div>
+                <div id="contacts" class="contact-list">
+                    <!-- Contacts rendered dynamically via JS -->
+                </div>
+            </div>
+
+            <div class="chat-area">
+                <div class="chat-header">
+                    <div class="chat-title">
+                        <span class="status-dot"></span>
+                        <div class="chat-title-text">
+                            <h3 id="chat-header-name">Select a Secure Channel</h3>
+                            <span id="chat-target-status" class="status-subtitle hidden"></span>
+                        </div>
+                    </div>
+                    <div id="e2ee-badge" class="e2ee-badge hidden">
+                        <span class="e2ee-icon">🛡️</span> PQC E2EE Active
+                    </div>
+                </div>
+
+                <div id="chat-box" class="chat-messages">
+                    <div class="empty-state">
+                        <p>No messages in this quantum channel.</p>
+                    </div>
+                </div>
+
+                <div class="message-composer">
+                    <button class="emoji-btn glass-btn" onclick="addEmoji('🔒')">🔒</button>
+                    <button class="emoji-btn glass-btn" onclick="addEmoji('⚡')">⚡</button>
+                    <button class="emoji-btn glass-btn" onclick="addEmoji('👍')">👍</button>
+                    
+                    <input type="text" id="message-input" placeholder="Type an encrypted message..." autocomplete="off" onkeypress="handleKeyPress(event)">
+                    <button class="btn btn-primary glass-btn" onclick="sendMessage()">Transmit</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>
